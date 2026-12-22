@@ -1,0 +1,8 @@
+[package]
+name = "mc-1-12-2-rs"
+version = "0.1.0"
+edition = "2024"
+description = "Minimal Minecraft Java 1.12.2 (protocol 340) client prototype in Rust"
+
+[dependencies]
+flate2 = "1"
