@@ -4,7 +4,9 @@ use crate::protocol::{
     JoinGame, NextState, PlayerPositionAndLook, encode_handshake, encode_keep_alive,
     encode_login_start, encode_status_ping, encode_teleport_confirm, ids,
 };
+use crate::render::WorldEvent;
 use std::net::TcpStream;
+use std::sync::mpsc::Sender;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub fn parse_host_port(addr: &str) -> (&str, u16) {
@@ -48,7 +50,7 @@ pub fn ping_server(addr: &str) -> Result<(String, u128)> {
 }
 
 /// Connects to an offline-mode Minecraft 1.12.2 server and runs a minimal Play loop.
-pub fn connect_offline(addr: &str, username: &str) -> Result<()> {
+pub fn connect_offline(addr: &str, username: &str, tx: Option<Sender<WorldEvent>>) -> Result<()> {
     let (host, port) = parse_host_port(addr);
     let mut stream = TcpStream::connect((host, port))?;
     stream.set_read_timeout(Some(Duration::from_secs(30)))?;
@@ -122,6 +124,15 @@ pub fn connect_offline(addr: &str, username: &str) -> Result<()> {
                     "[Play] Spawn/Teleport: ({:.2}, {:.2}, {:.2}) yaw={:.1} pitch={:.1} tp_id={}",
                     pos.x, pos.y, pos.z, pos.yaw, pos.pitch, pos.teleport_id
                 );
+                if let Some(tx) = &tx {
+                    let _ = tx.send(WorldEvent::Spawn {
+                        x: pos.x as f32,
+                        y: pos.y as f32,
+                        z: pos.z as f32,
+                        yaw: pos.yaw,
+                        pitch: pos.pitch,
+                    });
+                }
                 write_packet(
                     &mut stream,
                     ids::SB_PLAY_TELEPORT_CONFIRM,
@@ -150,6 +161,9 @@ pub fn connect_offline(addr: &str, username: &str) -> Result<()> {
                         col.total_non_air(),
                         chunks_received
                     );
+                }
+                if let Some(tx) = &tx {
+                    let _ = tx.send(WorldEvent::Chunk(col));
                 }
             }
             ids::CB_PLAY_CHAT_MESSAGE => {

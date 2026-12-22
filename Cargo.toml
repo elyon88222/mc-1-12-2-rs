@@ -5,4 +5,9 @@ edition = "2024"
 description = "Minimal Minecraft Java 1.12.2 (protocol 340) client prototype in Rust"
 
 [dependencies]
+bytemuck = { version = "1", features = ["derive"] }
 flate2 = "1"
+glam = "0.29"
+pollster = "0.4"
+wgpu = "24"
+winit = "0.30"

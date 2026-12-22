@@ -2,6 +2,7 @@ mod chunk;
 mod client;
 mod codec;
 mod protocol;
+mod render;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -24,11 +25,18 @@ fn main() {
             }
         },
         "join" => {
-            let username = args.get(3).map(String::as_str).unwrap_or("RustPlayer");
-            if let Err(e) = client::connect_offline(&args[2], username) {
-                eprintln!("Connection failed: {e}");
-                std::process::exit(1);
-            }
+            let addr = args[2].clone();
+            let username = args
+                .get(3)
+                .cloned()
+                .unwrap_or_else(|| "RustPlayer".to_string());
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                if let Err(e) = client::connect_offline(&addr, &username, Some(tx)) {
+                    eprintln!("Connection failed: {e}");
+                }
+            });
+            render::run_window(rx);
         }
         other => {
             eprintln!("Unknown command: {other}");
