@@ -1,13 +1,32 @@
 use crate::chunk::ChunkColumn;
-use crate::codec::{PacketReader, Result, read_packet, write_packet};
+use crate::codec::{CodecError, PacketReader, Result, read_packet, write_packet};
 use crate::protocol::{
-    JoinGame, NextState, PlayerPositionAndLook, encode_handshake, encode_keep_alive,
-    encode_login_start, encode_status_ping, encode_teleport_confirm, ids,
+    JoinGame, NextState, PlayerPositionAndLook, encode_animation, encode_handshake,
+    encode_keep_alive, encode_login_start, encode_player_digging, encode_player_pos_look,
+    encode_status_ping, encode_teleport_confirm, ids,
 };
 use crate::render::WorldEvent;
+use std::io::ErrorKind;
 use std::net::TcpStream;
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+pub enum ClientCommand {
+    Move {
+        x: f64,
+        y: f64,
+        z: f64,
+        yaw: f32,
+        pitch: f32,
+        on_ground: bool,
+    },
+    BreakBlock {
+        x: i32,
+        y: i32,
+        z: i32,
+        face: i8,
+    },
+}
 
 pub fn parse_host_port(addr: &str) -> (&str, u16) {
     match addr.rsplit_once(':') {
@@ -50,7 +69,12 @@ pub fn ping_server(addr: &str) -> Result<(String, u128)> {
 }
 
 /// Connects to an offline-mode Minecraft 1.12.2 server and runs a minimal Play loop.
-pub fn connect_offline(addr: &str, username: &str, tx: Option<Sender<WorldEvent>>) -> Result<()> {
+pub fn connect_offline(
+    addr: &str,
+    username: &str,
+    tx: Option<Sender<WorldEvent>>,
+    cmd_rx: Option<Receiver<ClientCommand>>,
+) -> Result<()> {
     let (host, port) = parse_host_port(addr);
     let mut stream = TcpStream::connect((host, port))?;
     stream.set_read_timeout(Some(Duration::from_secs(30)))?;
@@ -105,10 +129,61 @@ pub fn connect_offline(addr: &str, username: &str, tx: Option<Sender<WorldEvent>
     }
 
     // Play phase
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(20)));
     let mut chunks_received = 0usize;
     let mut has_skylight = true;
     loop {
-        let (id, body) = read_packet(&mut stream, compression)?;
+        if let Some(rx) = &cmd_rx {
+            while let Ok(cmd) = rx.try_recv() {
+                match cmd {
+                    ClientCommand::Move {
+                        x,
+                        y,
+                        z,
+                        yaw,
+                        pitch,
+                        on_ground,
+                    } => {
+                        let _ = write_packet(
+                            &mut stream,
+                            ids::SB_PLAY_PLAYER_POS_LOOK,
+                            &encode_player_pos_look(x, y, z, yaw, pitch, on_ground),
+                            compression,
+                        );
+                    }
+                    ClientCommand::BreakBlock { x, y, z, face } => {
+                        let _ = write_packet(
+                            &mut stream,
+                            ids::SB_PLAY_ANIMATION,
+                            &encode_animation(0),
+                            compression,
+                        );
+                        let _ = write_packet(
+                            &mut stream,
+                            ids::SB_PLAY_PLAYER_DIGGING,
+                            &encode_player_digging(0, x, y, z, face),
+                            compression,
+                        );
+                        let _ = write_packet(
+                            &mut stream,
+                            ids::SB_PLAY_PLAYER_DIGGING,
+                            &encode_player_digging(2, x, y, z, face),
+                            compression,
+                        );
+                    }
+                }
+            }
+        }
+
+        let (id, body) = match read_packet(&mut stream, compression) {
+            Ok(pkt) => pkt,
+            Err(CodecError::Io(ref e))
+                if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::TimedOut =>
+            {
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
         match id {
             ids::CB_PLAY_JOIN_GAME => {
                 let jg = JoinGame::decode(&body)?;

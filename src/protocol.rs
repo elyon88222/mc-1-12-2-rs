@@ -37,6 +37,9 @@ pub mod ids {
     pub const SB_PLAY_TELEPORT_CONFIRM: i32 = 0x00;
     pub const SB_PLAY_CHAT_MESSAGE: i32 = 0x02;
     pub const SB_PLAY_KEEP_ALIVE: i32 = 0x0B;
+    pub const SB_PLAY_PLAYER_POS_LOOK: i32 = 0x0E;
+    pub const SB_PLAY_PLAYER_DIGGING: i32 = 0x14;
+    pub const SB_PLAY_ANIMATION: i32 = 0x1D;
 }
 
 pub fn encode_handshake(host: &str, port: u16, next: NextState) -> Vec<u8> {
@@ -75,6 +78,34 @@ pub fn encode_keep_alive(id: i64) -> Vec<u8> {
 pub fn encode_chat_message(message: &str) -> Vec<u8> {
     let mut buf = Vec::new();
     write_string(&mut buf, message);
+    buf
+}
+
+pub fn encode_player_pos_look(x: f64, y: f64, z: f64, yaw: f32, pitch: f32, on_ground: bool) -> Vec<u8> {
+    let mut buf = Vec::with_capacity(33);
+    buf.extend_from_slice(&x.to_be_bytes());
+    buf.extend_from_slice(&y.to_be_bytes());
+    buf.extend_from_slice(&z.to_be_bytes());
+    buf.extend_from_slice(&yaw.to_be_bytes());
+    buf.extend_from_slice(&pitch.to_be_bytes());
+    buf.push(u8::from(on_ground));
+    buf
+}
+
+pub fn encode_player_digging(status: i32, x: i32, y: i32, z: i32, face: i8) -> Vec<u8> {
+    let mut buf = Vec::with_capacity(14);
+    write_varint(&mut buf, status);
+    let pos: i64 = (((x as i64) & 0x3FF_FFFF) << 38)
+        | (((y as i64) & 0xFFF) << 26)
+        | ((z as i64) & 0x3FF_FFFF);
+    write_i64_be(&mut buf, pos);
+    buf.push(face as u8);
+    buf
+}
+
+pub fn encode_animation(hand: i32) -> Vec<u8> {
+    let mut buf = Vec::new();
+    write_varint(&mut buf, hand);
     buf
 }
 

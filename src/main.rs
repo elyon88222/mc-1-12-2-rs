@@ -31,12 +31,13 @@ fn main() {
                 .cloned()
                 .unwrap_or_else(|| "RustPlayer".to_string());
             let (tx, rx) = std::sync::mpsc::channel();
+            let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
-                if let Err(e) = client::connect_offline(&addr, &username, Some(tx)) {
+                if let Err(e) = client::connect_offline(&addr, &username, Some(tx), Some(cmd_rx)) {
                     eprintln!("Connection failed: {e}");
                 }
             });
-            render::run_window(rx);
+            render::run_window(rx, cmd_tx);
         }
         other => {
             eprintln!("Unknown command: {other}");
